@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { PaperProvider, adaptNavigationTheme } from "react-native-paper";
 import { AuthProvider } from "@mentorias/auth";
 
+import { MentorProfileProvider } from "./src/hooks/useMentorProfile";
 import RootNavigator from "./src/navigation/RootNavigator";
 import { theme } from "./src/theme";
 
@@ -16,10 +17,12 @@ export default function App() {
 	return (
 		<PaperProvider theme={theme}>
 			<AuthProvider>
-				<NavigationContainer theme={navigationTheme}>
-					<StatusBar style="light" />
-					<RootNavigator />
-				</NavigationContainer>
+				<MentorProfileProvider>
+					<NavigationContainer theme={navigationTheme}>
+						<StatusBar style="light" />
+						<RootNavigator />
+					</NavigationContainer>
+				</MentorProfileProvider>
 			</AuthProvider>
 		</PaperProvider>
 	);
