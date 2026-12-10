@@ -9,9 +9,10 @@
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
-    "lint": "eslint src",
-    "test": "jest"
+    "demo:conectar": "adb reverse tcp:8088 tcp:8088",
+    "demo:atualizar": "npx expo export:embed --platform android --dev false --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res && cd android && gradlew installDebug && cd .."
   },
+  
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "@mentorias/auth": "*",

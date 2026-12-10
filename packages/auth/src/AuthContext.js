@@ -10,6 +10,11 @@ import { authService } from "./api";
 import { log } from "./logger";
 import { showErrorAlert } from "./errorHandler";
 
+import { DEMO_USER } from "../../../src/mocks/demoData";
+
+import { Platform } from "react-native";
+// Certifique-se de que `auth` já está importado de "./firebase"
+
 const AuthContext = createContext();
 
 export const AuthProvider = ({ children }) => {
@@ -129,7 +134,12 @@ export const AuthProvider = ({ children }) => {
     loginInProgress.current = true;
     setLoading(true);
     try {
-      // 1. Login com Google
+      // 1. Login com Google (Modo Demo Offline na Web)
+      if (Platform.OS === "web") {
+        setUser(DEMO_USER);
+        return;
+      }
+
       const { type, data } = await GoogleSignin.signIn();
       // O usuário fechou o seletor de conta: não é erro
       if (type === "cancelled") return;

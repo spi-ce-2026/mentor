@@ -13,6 +13,7 @@ import {
   Chip,
   Dialog,
   Divider,
+  FAB,
   HelperText,
   Portal,
   SegmentedButtons,
@@ -22,7 +23,8 @@ import {
 } from "react-native-paper";
 import EmptyState from "../components/EmptyState";
 import { useMentorProfile } from "../hooks/useMentorProfile";
-import { mentorshipService } from "../services/api";
+import { DEMO_TAGS } from "../mocks/demoData";
+import { mentorshipService } from "../services/mentorshipService";
 
 const STATUS_LABELS = {
   pending: "Pendente",
@@ -35,6 +37,8 @@ const STATUS_LABELS = {
   completed: "Concluída",
   cancelled: "Cancelada",
 };
+
+const AVAILABLE_EXPERTISE = DEMO_TAGS.map((t) => t.name);
 
 function formatDateTime(isoString) {
   if (!isoString) return "";
@@ -99,7 +103,17 @@ export default function MentorshipsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  // Estado do modal de agendamento (UC14)
+  const [createVisible, setCreateVisible] = useState(false);
+  const [voucherInput, setVoucherInput] = useState("UBH-COMP-2026-22");
+  const [selectedAreas, setSelectedAreas] = useState([
+    "Governança & Compliance",
+    "Integridade & LGPD",
+  ]);
+  const [createFormat, setCreateFormat] = useState("ONLINE");
+  const [challengeInput, setChallengeInput] = useState("");
+  const [submittingCreate, setSubmittingCreate] = useState(false);
+  const [createError, setCreateError] = useState("");
+
   const [scheduleTarget, setScheduleTarget] = useState(null);
   const [scheduledAtInput, setScheduledAtInput] = useState("");
   const [duration, setDuration] = useState("60");
@@ -110,9 +124,9 @@ export default function MentorshipsScreen() {
   const [submittingSchedule, setSubmittingSchedule] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
 
-  // Estado do modal de feedback (UC15)
   const [feedbackTarget, setFeedbackTarget] = useState(null);
-  const [sessionCompleted, setSessionCompleted] = useState("true");
+  const [feedbackRating, setFeedbackRating] = useState("5");
+  const [feedbackNotes, setFeedbackNotes] = useState("");
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [feedbackError, setFeedbackError] = useState("");
 
@@ -142,6 +156,41 @@ export default function MentorshipsScreen() {
     loadMentorships(false);
   }, [loadMentorships]);
 
+  function toggleArea(area) {
+    setSelectedAreas((prev) =>
+      prev.includes(area) ? prev.filter((a) => a !== area) : [...prev, area],
+    );
+  }
+
+  async function handleConfirmCreate() {
+    if (!voucherInput.trim()) {
+      setCreateError("Informe o código do voucher.");
+      return;
+    }
+    if (selectedAreas.length === 0) {
+      setCreateError("Selecione pelo menos uma área de interesse.");
+      return;
+    }
+
+    try {
+      setSubmittingCreate(true);
+      setCreateError("");
+      await mentorshipService.create({
+        voucherId: voucherInput.trim(),
+        expertise: selectedAreas,
+        sessionFormat: createFormat,
+        challengeDescription: challengeInput,
+      });
+      setChallengeInput("");
+      setCreateVisible(false);
+      await loadMentorships(true);
+    } catch {
+      setCreateError("Erro ao solicitar mentoria.");
+    } finally {
+      setSubmittingCreate(false);
+    }
+  }
+
   function openScheduleModal(item) {
     const existing = item.scheduledSession;
     setScheduleTarget(item);
@@ -153,7 +202,11 @@ export default function MentorshipsScreen() {
     );
     setDuration(existing?.duration ? String(existing.duration) : "60");
     setFormat(existing?.format || item.preferences?.sessionFormat || "ONLINE");
-    setMeetingLink(existing?.meetingLink || profile?.schedulingLink || "");
+    setMeetingLink(
+      existing?.meetingLink ||
+        profile?.schedulingLink ||
+        "https://calendly.com/lucas-montanheiro-uberhub/mentoria",
+    );
     setLocation(existing?.location || "");
     setTimezone(existing?.timezone || "America/Sao_Paulo");
   }
@@ -207,9 +260,19 @@ export default function MentorshipsScreen() {
     }
   }
 
+  async function handleCompleteSession(item) {
+    try {
+      await mentorshipService.completeSession(item.id);
+      await loadMentorships(true);
+    } catch {
+      setError("Não foi possível concluir a reunião.");
+    }
+  }
+
   function openFeedbackModal(item) {
     setFeedbackTarget(item);
-    setSessionCompleted("true");
+    setFeedbackRating("5");
+    setFeedbackNotes("");
     setFeedbackError("");
   }
 
@@ -220,7 +283,11 @@ export default function MentorshipsScreen() {
       setSubmittingFeedback(true);
       setFeedbackError("");
       await mentorshipService.submitMentorFeedback(feedbackTarget.id, {
-        sessionCompleted: sessionCompleted === "true",
+        sessionCompleted: true,
+        rating: Number(feedbackRating),
+        notes:
+          feedbackNotes.trim() ||
+          "Sessão concluída com plano de ação validado entre mentor e mentorado.",
       });
       setFeedbackTarget(null);
       await loadMentorships(true);
@@ -273,7 +340,7 @@ export default function MentorshipsScreen() {
           <EmptyState
             icon="📅"
             title="Nenhuma mentoria atribuída"
-            message="Quando um mentorado for compatibilizado com você, a mentoria aparecerá aqui para agendamento e acompanhamento."
+            message="Toque em + Nova Mentoria abaixo para solicitar um match."
           />
         }
         renderItem={({ item }) => {
@@ -282,20 +349,25 @@ export default function MentorshipsScreen() {
             STATUS_LABELS[normalizedStatus] || item.status || "Atribuída";
           const session = item.scheduledSession;
           const expertise = item.preferences?.expertise || [];
+
           const canSchedule =
             normalizedStatus !== "completed" &&
             normalizedStatus !== "cancelled" &&
             normalizedStatus !== "in_progress";
-          const canFeedback =
+
+          const canComplete =
             Boolean(session?.scheduledAt) &&
             (normalizedStatus === "scheduled" ||
               normalizedStatus === "confirmed");
+
+          const canFeedback =
+            normalizedStatus === "completed" && !item.feedback;
 
           return (
             <Card style={styles.card} mode="outlined">
               <Card.Title
                 title={`Mentoria #${item.id?.slice(-6) || ""}`}
-                subtitle={`Mentorado: ${item.menteeId || "Não informado"}`}
+                subtitle={`Mentor: ${item.mentorId || "Lucas Montanheiro"} • Mentorado: ${item.menteeId || "Não informado"}`}
                 right={() => (
                   <Chip compact style={styles.statusChip}>
                     {statusLabel}
@@ -304,9 +376,17 @@ export default function MentorshipsScreen() {
               />
               <Divider />
               <Card.Content style={styles.cardContent}>
-                {typeof item.matchingScore === "number" ? (
-                  <Text variant="bodySmall" style={styles.metaText}>
-                    Compatibilidade: {Math.round(item.matchingScore * 100)}%
+                <Text variant="bodySmall" style={styles.metaText}>
+                  Voucher: {item.voucherId || "N/A"}
+                  {item.startupStage ? ` • Estágio: ${item.startupStage}` : ""}
+                  {typeof item.matchingScore === "number"
+                    ? ` • Compatibilidade: ${Math.round(item.matchingScore * 100)}%`
+                    : ""}
+                </Text>
+
+                {item.challengeDescription ? (
+                  <Text variant="bodyMedium" style={styles.challengeText}>
+                    {item.challengeDescription}
                   </Text>
                 ) : null}
 
@@ -322,14 +402,6 @@ export default function MentorshipsScreen() {
                       </Chip>
                     ))}
                   </View>
-                ) : null}
-
-                {item.preferences?.sessionFormat ||
-                item.preferences?.preferredLanguage ? (
-                  <Text variant="bodySmall" style={styles.metaText}>
-                    Preferência: {item.preferences?.sessionFormat || "N/A"} •
-                    Idioma: {item.preferences?.preferredLanguage || "N/A"}
-                  </Text>
                 ) : null}
 
                 {session?.scheduledAt ? (
@@ -355,9 +427,22 @@ export default function MentorshipsScreen() {
                   </View>
                 ) : (
                   <Text variant="bodySmall" style={styles.pendingScheduleText}>
-                    Aguardando registro de agendamento pelo mentor.
+                    Match realizado! Clique em Agendar para definir data e horário.
                   </Text>
                 )}
+
+                {item.feedback ? (
+                  <View style={styles.feedbackBox}>
+                    <Text variant="labelMedium" style={styles.feedbackTitle}>
+                      Feedback da Mentoria ({item.feedback.rating || 5}/5)
+                    </Text>
+                    {item.feedback.mentorNotes ? (
+                      <Text variant="bodySmall">
+                        {item.feedback.mentorNotes}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : null}
 
                 <View style={styles.cardActions}>
                   {canSchedule ? (
@@ -370,10 +455,20 @@ export default function MentorshipsScreen() {
                     </Button>
                   ) : null}
 
-                  {canFeedback ? (
+                  {canComplete ? (
                     <Button
                       mode="contained"
                       icon="check-circle-outline"
+                      onPress={() => handleCompleteSession(item)}
+                    >
+                      Concluir Reunião
+                    </Button>
+                  ) : null}
+
+                  {canFeedback ? (
+                    <Button
+                      mode="contained"
+                      icon="message-draw"
                       onPress={() => openFeedbackModal(item)}
                     >
                       Feedback
@@ -386,8 +481,92 @@ export default function MentorshipsScreen() {
         }}
       />
 
-      {/* Modal UC14: Registrar Agendamento */}
+      <FAB
+        icon="plus"
+        label="Nova Mentoria"
+        style={styles.fab}
+        onPress={() => {
+          setCreateError("");
+          setCreateVisible(true);
+        }}
+      />
+
       <Portal>
+        <Dialog
+          visible={createVisible}
+          onDismiss={() => setCreateVisible(false)}
+        >
+          <Dialog.Title>Solicitar Mentoria</Dialog.Title>
+          <Dialog.ScrollArea>
+            <ScrollView contentContainerStyle={styles.dialogContent}>
+              <TextInput
+                label="Código do Voucher"
+                value={voucherInput}
+                onChangeText={setVoucherInput}
+                mode="outlined"
+                autoCapitalize="characters"
+                disabled={submittingCreate}
+              />
+
+              <Text variant="labelLarge">Áreas de interesse</Text>
+              <View style={styles.chipsRow}>
+                {AVAILABLE_EXPERTISE.map((area) => (
+                  <Chip
+                    key={area}
+                    selected={selectedAreas.includes(area)}
+                    onPress={() => toggleArea(area)}
+                    showSelectedCheck
+                  >
+                    {area}
+                  </Chip>
+                ))}
+              </View>
+
+              <TextInput
+                label="Desafio ou objetivo (opcional)"
+                value={challengeInput}
+                onChangeText={setChallengeInput}
+                mode="outlined"
+                multiline
+                numberOfLines={2}
+                placeholder="Ex: Revisão de contrato B2B (ou deixe vazio)"
+                disabled={submittingCreate}
+              />
+
+              <SegmentedButtons
+                value={createFormat}
+                onValueChange={setCreateFormat}
+                buttons={[
+                  { value: "ONLINE", label: "Online" },
+                  { value: "IN_PERSON", label: "Presencial" },
+                ]}
+              />
+
+              {createError ? (
+                <HelperText type="error" visible>
+                  {createError}
+                </HelperText>
+              ) : null}
+            </ScrollView>
+          </Dialog.ScrollArea>
+          <Dialog.Actions>
+            <Button
+              onPress={() => setCreateVisible(false)}
+              disabled={submittingCreate}
+            >
+              Cancelar
+            </Button>
+            <Button
+              mode="contained"
+              onPress={handleConfirmCreate}
+              loading={submittingCreate}
+              disabled={submittingCreate}
+            >
+              Buscar Match
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
+
         <Dialog
           visible={Boolean(scheduleTarget)}
           onDismiss={() => setScheduleTarget(null)}
@@ -441,8 +620,7 @@ export default function MentorshipsScreen() {
                   disabled={submittingSchedule}
                 />
               )}
-
-              <TextInput
+<TextInput
                 label="Fuso horário"
                 value={timezone}
                 onChangeText={setTimezone}
@@ -475,23 +653,33 @@ export default function MentorshipsScreen() {
           </Dialog.Actions>
         </Dialog>
 
-        {/* Modal UC15: Feedback do Mentor */}
         <Dialog
           visible={Boolean(feedbackTarget)}
           onDismiss={() => setFeedbackTarget(null)}
         >
-          <Dialog.Title>Feedback da Sessão</Dialog.Title>
+          <Dialog.Title>Feedback da Mentoria</Dialog.Title>
           <Dialog.Content style={styles.dialogContent}>
             <Text variant="bodyMedium">
-              A sessão de mentoria foi concluída com sucesso?
+              Como você avalia o aproveitamento desta reunião?
             </Text>
             <SegmentedButtons
-              value={sessionCompleted}
-              onValueChange={setSessionCompleted}
+              value={feedbackRating}
+              onValueChange={setFeedbackRating}
               buttons={[
-                { value: "true", label: "Sim, concluída" },
-                { value: "false", label: "Não realizada" },
+                { value: "5", label: "Excelente (5/5)" },
+                { value: "4", label: "Bom (4/5)" },
+                { value: "3", label: "Regular (3/5)" },
               ]}
+            />
+            <TextInput
+              label="Principais encaminhamentos / Parecer"
+              value={feedbackNotes}
+              onChangeText={setFeedbackNotes}
+              mode="outlined"
+              multiline
+              numberOfLines={3}
+              placeholder="Ex: Matriz de riscos validada e próximos passos definidos..."
+              disabled={submittingFeedback}
             />
             {feedbackError ? (
               <HelperText type="error" visible>
@@ -512,7 +700,7 @@ export default function MentorshipsScreen() {
               loading={submittingFeedback}
               disabled={submittingFeedback}
             >
-              Enviar
+              Enviar Feedback
             </Button>
           </Dialog.Actions>
         </Dialog>
@@ -540,7 +728,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: 16,
-    paddingBottom: 32,
+    paddingBottom: 88,
     gap: 14,
   },
   errorBanner: {
@@ -558,6 +746,9 @@ const styles = StyleSheet.create({
   },
   metaText: {
     opacity: 0.75,
+  },
+  challengeText: {
+    marginVertical: 2,
   },
   chipsRow: {
     flexDirection: "row",
@@ -577,6 +768,17 @@ const styles = StyleSheet.create({
   sessionTitle: {
     fontWeight: "bold",
   },
+  feedbackBox: {
+    marginTop: 6,
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: "rgba(46, 125, 50, 0.08)",
+    gap: 4,
+  },
+  feedbackTitle: {
+    fontWeight: "bold",
+    color: "#2E7D32",
+  },
   pendingScheduleText: {
     marginTop: 4,
     fontStyle: "italic",
@@ -591,5 +793,10 @@ const styles = StyleSheet.create({
   dialogContent: {
     gap: 12,
     paddingVertical: 8,
+  },
+  fab: {
+    position: "absolute",
+    right: 16,
+    bottom: 16,
   },
 });
