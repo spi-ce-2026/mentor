@@ -44,7 +44,9 @@ export const refreshTokenIfNeeded = async () => {
 api.interceptors.request.use(
   async config => {
     const token = await AsyncStorage.getItem("token");
-    if (token && config.headers) {
+    // Não sobrescreve um Authorization passado pela própria chamada (ex.: token de mentee
+    // usado para criar mentoria no login de dev).
+    if (token && config.headers && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     // Log da requisição para DevTools

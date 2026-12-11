@@ -28,6 +28,22 @@ const mockMentorProfileService = {
   },
 };
 
+// No modo real, se o /tags não responder (o gateway ainda não roteia o profile), usamos as
+// áreas dos mentores aprovados que o Mentorship enxerga hoje (mentor-demo-1..3), para o
+// matchmaking ter com o que casar, mais as tags de demonstração.
+const REAL_FALLBACK_TAGS = [
+  "Java",
+  "Spring Boot",
+  "Carreira",
+  "Microsservicos",
+  "Docker",
+  "Banco de Dados",
+  "Produto",
+  "Empreendedorismo",
+]
+  .map((name, i) => ({ id: `real-${i + 1}`, name }))
+  .concat(DEMO_TAGS);
+
 const realTagService = {
   // Tags reais do profile-service. Se ele falhar (Render hibernando, 5xx), cai nas tags de
   // demonstração para a tela não ficar vazia.
@@ -38,7 +54,7 @@ const realTagService = {
     } catch {
       // segue para o fallback
     }
-    return { data: DEMO_TAGS, fallback: true };
+    return { data: REAL_FALLBACK_TAGS, fallback: true };
   },
 };
 

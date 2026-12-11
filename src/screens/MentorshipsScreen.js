@@ -110,10 +110,11 @@ export default function MentorshipsScreen() {
 
   const [createVisible, setCreateVisible] = useState(false);
   const [voucherInput, setVoucherInput] = useState("UBH-COMP-2026-22");
-  const [selectedAreas, setSelectedAreas] = useState([
-    "Governança & Compliance",
-    "Integridade & LGPD",
-  ]);
+  const [selectedAreas, setSelectedAreas] = useState(
+    IS_MOCK_MODE
+      ? ["Governança & Compliance", "Integridade & LGPD"]
+      : ["Java", "Carreira"],
+  );
   const [createFormat, setCreateFormat] = useState("ONLINE");
   const [challengeInput, setChallengeInput] = useState("");
   const [submittingCreate, setSubmittingCreate] = useState(false);
@@ -218,7 +219,9 @@ export default function MentorshipsScreen() {
       setCreateError(
         err?.response?.data?.message ||
           err?.response?.data?.error ||
-          "Erro ao solicitar mentoria.",
+          (err?.response?.status
+            ? `Erro ao solicitar mentoria (HTTP ${err.response.status}).`
+            : `Erro ao solicitar mentoria (${err?.message || "sem resposta do servidor"}).`),
       );
     } finally {
       setSubmittingCreate(false);
