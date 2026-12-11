@@ -21,9 +21,11 @@ import {
   TextInput,
   useTheme,
 } from "react-native-paper";
+import { IS_MOCK_MODE, useAuth } from "@mentorias/auth";
 import EmptyState from "../components/EmptyState";
 import { useMentorProfile } from "../hooks/useMentorProfile";
 import { DEMO_TAGS } from "../mocks/demoData";
+import { tagService } from "../services/api";
 import { mentorshipService } from "../services/mentorshipService";
 
 const STATUS_LABELS = {
@@ -38,7 +40,7 @@ const STATUS_LABELS = {
   cancelled: "Cancelada",
 };
 
-const AVAILABLE_EXPERTISE = DEMO_TAGS.map((t) => t.name);
+const DEMO_EXPERTISE = DEMO_TAGS.map((t) => t.name);
 
 function formatDateTime(isoString) {
   if (!isoString) return "";
@@ -98,6 +100,9 @@ export default function MentorshipsScreen() {
   const theme = useTheme();
   const { profile } = useMentorProfile();
 
+  const { user } = useAuth();
+  const [availableExpertise, setAvailableExpertise] = useState(DEMO_EXPERTISE);
+  const [info, setInfo] = useState("");
   const [mentorships, setMentorships] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -156,6 +161,17 @@ export default function MentorshipsScreen() {
     loadMentorships(false);
   }, [loadMentorships]);
 
+  // Áreas reais do profile-service (/tags); se falhar, ficam as de demonstração.
+  useEffect(() => {
+    tagService
+      .list()
+      .then((response) => {
+        const names = (response.data || []).map((t) => t.name).filter(Boolean);
+        if (names.length > 0) setAvailableExpertise(names);
+      })
+      .catch(() => {});
+  }, []);
+
   function toggleArea(area) {
     setSelectedAreas((prev) =>
       prev.includes(area) ? prev.filter((a) => a !== area) : [...prev, area],
@@ -175,7 +191,7 @@ export default function MentorshipsScreen() {
     try {
       setSubmittingCreate(true);
       setCreateError("");
-      await mentorshipService.create({
+      const { data: created } = await mentorshipService.create({
         voucherId: voucherInput.trim(),
         expertise: selectedAreas,
         sessionFormat: createFormat,
@@ -183,9 +199,27 @@ export default function MentorshipsScreen() {
       });
       setChallengeInput("");
       setCreateVisible(false);
+      // O matchmaking escolhe o mentor: a mentoria só aparece nesta lista se o match for você.
+      if (created?.status === "pending_match" || !created?.mentorId) {
+        setInfo("Mentoria criada, aguardando match.");
+      } else {
+        const score =
+          typeof created.matchingScore === "number"
+            ? ` (${Math.round(created.matchingScore * 100)}%)`
+            : "";
+        if (IS_MOCK_MODE || created.mentorId === user?.id) {
+          setInfo(`Match com ${IS_MOCK_MODE ? created.mentorId : "você"}${score}.`);
+        } else {
+          setInfo(`Match com ${created.mentorId}${score}. Ela aparece na lista desse mentor.`);
+        }
+      }
       await loadMentorships(true);
-    } catch {
-      setCreateError("Erro ao solicitar mentoria.");
+    } catch (err) {
+      setCreateError(
+        err?.response?.data?.message ||
+          err?.response?.data?.error ||
+          "Erro ao solicitar mentoria.",
+      );
     } finally {
       setSubmittingCreate(false);
     }
@@ -264,8 +298,10 @@ export default function MentorshipsScreen() {
     try {
       await mentorshipService.completeSession(item.id);
       await loadMentorships(true);
-    } catch {
-      setError("Não foi possível concluir a reunião.");
+    } catch (err) {
+      setError(
+        err?.response?.data?.message || "Não foi possível concluir a reunião.",
+      );
     }
   }
 
@@ -330,10 +366,19 @@ export default function MentorshipsScreen() {
           />
         }
         ListHeaderComponent={
-          error ? (
-            <HelperText type="error" visible style={styles.errorBanner}>
-              {error}
-            </HelperText>
+          error || info ? (
+            <>
+              {error ? (
+                <HelperText type="error" visible style={styles.errorBanner}>
+                  {error}
+                </HelperText>
+              ) : null}
+              {info ? (
+                <HelperText type="info" visible style={styles.errorBanner}>
+                  {info}
+                </HelperText>
+              ) : null}
+            </>
           ) : null
         }
         ListEmptyComponent={
@@ -360,8 +405,12 @@ export default function MentorshipsScreen() {
             (normalizedStatus === "scheduled" ||
               normalizedStatus === "confirmed");
 
+          // No backend, "Concluir reunião" leva a in_progress; "completed" só depois da
+          // avaliação do mentorado. O mentor pode dar o feedback nos dois casos.
           const canFeedback =
-            normalizedStatus === "completed" && !item.feedback;
+            (normalizedStatus === "in_progress" ||
+              normalizedStatus === "completed") &&
+            !item.feedback;
 
           return (
             <Card style={styles.card} mode="outlined">
@@ -510,7 +559,7 @@ export default function MentorshipsScreen() {
 
               <Text variant="labelLarge">Áreas de interesse</Text>
               <View style={styles.chipsRow}>
-                {AVAILABLE_EXPERTISE.map((area) => (
+                {availableExpertise.map((area) => (
                   <Chip
                     key={area}
                     selected={selectedAreas.includes(area)}

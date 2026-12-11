@@ -10,10 +10,8 @@ import { authService } from "./api";
 import { log } from "./logger";
 import { showErrorAlert } from "./errorHandler";
 
+import { DEV_LOGIN_ENABLED, DEV_MENTOR_TOKEN, IS_MOCK_MODE, buildDevUser } from "./devLogin";
 import { DEMO_USER } from "../../../src/mocks/demoData";
-
-import { Platform } from "react-native";
-// Certifique-se de que `auth` já está importado de "./firebase"
 
 const AuthContext = createContext();
 
@@ -32,6 +30,10 @@ export const AuthProvider = ({ children }) => {
         const token = await AsyncStorage.getItem("token");
         const savedUser = await AsyncStorage.getItem("user");
         log("AuthContext -> restoreSession -> token:", token);
+        if (IS_MOCK_MODE || DEV_LOGIN_ENABLED) {
+          // Mock ou login de dev: sem /users/me no login de dev; o usuário entra pelo botão "Entrar".
+          return;
+        }
         if (token && savedUser) {
           // Valida se o token ainda é válido fazendo uma requisição ao backend
           try {
@@ -84,6 +86,8 @@ export const AuthProvider = ({ children }) => {
     const unsubscribe = onIdTokenChanged(auth, async firebaseUser => {
       // Ignora mudanças durante inicialização
       if (initializing) return;
+      // ⚠️ PROVISÓRIO: no login de dev não há sessão Firebase; não deslogar por isso.
+      if (IS_MOCK_MODE || DEV_LOGIN_ENABLED) return;
       // login() já autentica no backend; sem isto o signInWithCredential dispara este
       // listener e o /auth/login é chamado duas vezes em paralelo.
       if (loginInProgress.current) return;
@@ -134,12 +138,25 @@ export const AuthProvider = ({ children }) => {
     loginInProgress.current = true;
     setLoading(true);
     try {
-      // 1. Login com Google (Modo Demo Offline na Web)
-      if (Platform.OS === "web") {
+      // Modo mock (EXPO_PUBLIC_DATA_MODE=mock, padrão): entra direto com o usuário de
+      // demonstração, sem Google nem backend, em qualquer plataforma.
+      if (IS_MOCK_MODE) {
         setUser(DEMO_USER);
         return;
       }
 
+      // ⚠️ PROVISÓRIO: login de dev (EXPO_PUBLIC_DEV_LOGIN=true) enquanto o auth-service
+      // responde 503. Usa o JWT de dev do .env no lugar do Google + /auth/login.
+      if (DEV_LOGIN_ENABLED) {
+        const devUser = buildDevUser();
+        if (!devUser) throw new Error("EXPO_PUBLIC_DEV_MENTOR_TOKEN ausente ou inválido no .env");
+        await AsyncStorage.setItem("token", DEV_MENTOR_TOKEN);
+        await AsyncStorage.setItem("user", JSON.stringify(devUser));
+        setUser(devUser);
+        return;
+      }
+
+      // 1. Login com Google
       const { type, data } = await GoogleSignin.signIn();
       // O usuário fechou o seletor de conta: não é erro
       if (type === "cancelled") return;
@@ -176,6 +193,12 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async () => {
     log("AuthContext.js -> logout");
+    if (IS_MOCK_MODE) {
+      // Modo mock: não há sessão Google/Firebase/backend para encerrar.
+      setUser(null);
+      setLoading(false);
+      return;
+    }
     try {
       // Logout do Firebase e Google
       await signOutFirebaseAndGoogle();
