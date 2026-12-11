@@ -1,5 +1,6 @@
 import { initializeApp } from "firebase/app";
 import {
+	getAuth,
 	initializeAuth,
 	getReactNativePersistence,
 	signOut as firebaseSignOut,
@@ -7,6 +8,9 @@ import {
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { log } from "./logger";
+
+import { Platform } from "react-native";
+
 
 // Configuração do Firebase
 const firebaseConfig = {
@@ -29,7 +33,10 @@ log("GoggleSignin configured");
 const app = initializeApp(firebaseConfig);
 
 // Inicializar Firebase Auth com persistência usando AsyncStorage
-const auth = initializeAuth(app, { persistence: getReactNativePersistence(AsyncStorage) });
+const auth =
+  Platform.OS === "web"
+    ? getAuth(app)
+    : initializeAuth(app, { persistence: getReactNativePersistence(AsyncStorage) });
 
 /**
  * Configura o Google Sign-In com o webClientId fornecido
